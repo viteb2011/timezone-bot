@@ -302,14 +302,37 @@ async def f4(m: types.Message, state: FSMContext):
 @dp.message(BotStates.fl_dur)
 async def f5(m: types.Message, state: FSMContext):
     raw = m.text.strip().replace(".", ":")
-    try: dh, dm = map(int, raw.split(":")) if ":" in raw else (int(raw), 0)
-    except Exception: return await m.answer("❌ Введи как <b>8:30</b> или <b>4</b>:", parse_mode="HTML")
+    try:
+        dh, dm = map(int, raw.split(":")) if ":" in raw else (int(raw), 0)
+    except Exception:
+        return await m.answer("❌ Введи как <b>8:30</b> или <b>4</b>:", parse_mode="HTML")
     d = await state.get_data()
-    dep = datetime.now(ZoneInfo(d["ftz"])).replace(hour=d["dh"], minute=d["dm"], second=0, microsecond=0)
-    arr = (dep + timedelta(hours=dh, minutes=dm)).astimezone(ZoneInfo(d["ttz"]))
-    note = " (след. день 📅)" if arr.date() > dep.date() else (" (пред. день 📅)" if arr.date() < dep.date() else "")
+    tz_from = ZoneInfo(d["ftz"])
+    tz_to = ZoneInfo(d["ttz"])
+
+    now_from = datetime.now(tz_from)
+    dep_local = datetime(now_from.year, now_from.month, now_from.day, d["dh"], d["dm"], tzinfo=tz_from)
+
+    dep_utc = dep_local.astimezone(ZoneInfo("UTC"))
+    arr_utc = dep_utc + timedelta(hours=dh, minutes=dm)
+    arr_local = arr_utc.astimezone(tz_to)
+
+    day_diff = (arr_local.date() - dep_local.date()).days
+    if day_diff > 0:
+        note = " (след. день 📅)"
+    elif day_diff < 0:
+        note = " (пред. день 📅 — во «вчера»!)"
+    else:
+        note = ""
+
     await state.clear()
-    await m.answer(f"✈️ <b>{d['fc']} → {d['tc']}</b>\n🛫 Вылет: <b>{dep.strftime('%H:%M')}</b> | ⏱ В пути: <b>{dh} ч. {dm} мин.</b>\n🛬 Прилёт ({d['tc']}): <b>{arr.strftime('%H:%M')}</b>{note}", reply_markup=main_menu(), parse_mode="HTML")
+    await m.answer(
+        f"✈️ <b>{d['fc']} → {d['tc']}</b>\n"
+        f"🛫 Вылет: <b>{dep_local.strftime('%H:%M')}</b> | ⏱ В пути: <b>{dh} ч. {dm} мин.</b>\n"
+        f"🛬 Прилёт ({d['tc']}): <b>{arr_local.strftime('%H:%M')}</b>{note}",
+        reply_markup=main_menu(),
+        parse_mode="HTML",
+    )
 
 @dp.message(F.text)
 async def fallback_city(m: types.Message):
